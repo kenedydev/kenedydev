@@ -37,7 +37,9 @@ def parse_options():
     parser.add_argument("--phone", action="store_true", help="use a phone window")
     parser.add_argument("--width", type=int, help="width of the README column in pixels")
     parser.add_argument("--light", action="store_true", help="use the light theme")
-    parser.add_argument("--still", action="store_true", help="show the page without motion")
+    motion = parser.add_mutually_exclusive_group()
+    motion.add_argument("--still", action="store_true", help="show the page without motion")
+    motion.add_argument("--live", action="store_true", help="let the page play until each time, to see the recurring trails and glitch")
     parser.add_argument("--times", type=lambda text: [float(t) for t in text.split(",")], default=[5.0],
                         help="seconds to capture, side by side, such as 0.4,0.8,1.2")
     options = parser.parse_args()
@@ -45,12 +47,14 @@ def parse_options():
     return options
 
 
-def freeze(svg, seconds, still):
+def freeze(svg, seconds, still, live):
+    if live:
+        return svg
+    svg = re.sub(r"<set [^>]*/>", "", svg)
     if still:
         return svg.replace("prefers-reduced-motion: no-preference", "min-width: 99999px")
     svg = svg.replace("</style>", "*{animation-play-state:paused!important}</style>", 1)
-    svg = re.sub(r"--d:(-?[\d.]+)s", lambda m: f"--d:{float(m[1]) - seconds:.3f}s", svg)
-    return re.sub(r"(animation: \S+ [\d.]+s )(-?[\d.]+)s", lambda m: f"{m[1]}{float(m[2]) - seconds:.3f}s", svg)
+    return re.sub(r"--d:(-?[\d.]+)s", lambda m: f"--d:{float(m[1]) - seconds:.3f}s", svg)
 
 
 def start_browser(profile):
@@ -89,17 +93,17 @@ def connect(profile):
 def write_page(folder, options, seconds):
     (folder / "assets").mkdir(parents=True)
     for file in (options.root / "assets").glob("*.svg"):
-        (folder / "assets" / file.name).write_text(freeze(file.read_text(), seconds, options.still))
+        (folder / "assets" / file.name).write_text(freeze(file.read_text(), seconds, options.still, options.live))
     page = PAGE.format(background="#fff" if options.light else "#0d1117", width=options.width,
                        readme=(options.root / "README.md").read_text())
     (folder / "page.html").write_text(page)
 
 
-def capture(folder, options, call):
+def capture(folder, options, seconds, call):
     window, density = (390, 2) if options.phone else (1440, 1)
-    call("Emulation.setDeviceMetricsOverride", width=window, height=1000, deviceScaleFactor=density, mobile=False)
+    call("Emulation.setDeviceMetricsOverride", width=window, height=4000 if options.live else 1000, deviceScaleFactor=density, mobile=False)
     call("Page.navigate", url=f"file://{folder}/page.html")
-    time.sleep(.6)
+    time.sleep(seconds if options.live else .6)
     result = call("Runtime.evaluate", expression=MEASURE, awaitPromise=True)
     height, broken = json.loads(result["result"]["value"])
     if broken:
@@ -126,7 +130,7 @@ def main():
         shots = []
         for i, seconds in enumerate(options.times):
             write_page(folder / str(i), options, seconds)
-            shots.append(capture(folder / str(i), options, call))
+            shots.append(capture(folder / str(i), options, seconds, call))
     finally:
         browser.terminate()
         browser.wait()

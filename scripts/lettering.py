@@ -105,7 +105,11 @@ def alpha(image, blur=0):
 
 
 def webp_image(opacity, color, box, quality):
+    x, y, width, height = box
     mask = Image.fromarray((np.clip(opacity, 0, 1) * 255).round().astype("uint8"))
+    (columns, rows), (left, top, right, bottom) = mask.size, mask.getbbox()
+    box = (x + left * width / columns, y + top * height / rows, (right - left) * width / columns, (bottom - top) * height / rows)
+    mask = mask.crop((left, top, right, bottom))
     red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     image = Image.new("RGBA", mask.size, (red, green, blue, 0))
     image.putalpha(mask)

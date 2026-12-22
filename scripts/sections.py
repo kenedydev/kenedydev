@@ -1,8 +1,8 @@
 import content
 from geometry import CORNER_FACETS, num, path_length, round_corners
 from lettering import glyph_rings, text_width
-from scene import (CYAN, DIM_TEXT, GLITCH_CYCLE, GLITCH_FIRST, HOT_PINK, PINK, SPEED, TEXT,
-                   Scene, delay, retime_glitch)
+from scene import (BURST, CURSOR_BLINK, CURSOR_FIRST, CYAN, DIM_TEXT, GLITCH_AGAIN, GLITCH_CYCLE, GLITCH_FIRST, HOT_PINK,
+                   PINK, SPEED, TEXT, TWITCH, Scene, cue, delay)
 
 CYAN_TEXT, ROLE_PINK, CORE_PINK, GLITCH_PINK = "#00cfdb", "#ff8cc3", "#ffd3e6", "#ffd3e8"
 
@@ -15,9 +15,9 @@ ROLE_AT, ROLE_FILL_AT, ROLE_GLOW_AT = 1.5, 2.24, 2.7
 GLITCH_CUTS = [0, .1, .24, .36, .56, .68, .86, 1]
 GLITCH_SHIFTS = [(0, -12, 0, 0, 0), (22, 0, -8, 0, 0), (0, 0, 38, 9, 0), (0, 10, 0, 0, 0), (-16, 0, -26, 0, -9), (0, -6, 0, 0, 0), (0, 18, 0, -7, 0)]
 
-DIP = [(0, "opacity: .35"), (.07, "opacity: 1"), (.14, "opacity: .5"), (.24, "opacity: .8"), (.3, "opacity: 1")]
-FLARE = [(0, f"fill: {HOT_PINK}"), (.5, f"fill: {PINK}")]
-FLICKER = [(0, "opacity: .45"), (.06, "opacity: 1"), (.12, "opacity: .6"), (.2, "opacity: 1")]
+DIP = "dip", [(0, "opacity: .35"), (.07, "opacity: 1"), (.14, "opacity: .5"), (.24, "opacity: .8")], .3
+FLARE = "flare", [(0, f"fill: {HOT_PINK}")], .5
+FLICKER = "flicker", [(0, "opacity: .45"), (.06, "opacity: 1"), (.12, "opacity: .6")], .2
 
 
 class Section(Scene):
@@ -48,8 +48,9 @@ class Section(Scene):
             halos.append(f'<g class="on" {timing}>{word.glow(reach, (.75, .5, .34), PINK, [i])}</g>')
             faces.append(f'<path class="on" d="{path}" fill="{PINK}" {timing}/>')
         core = f'<g class="on" style="{delay(max(NAME_FILL_AT) + .12)}">{word.core(CORE_PINK, .8, .95)}</g>'
-        self.add(f'<g>{"".join(halos)}</g><g class="whole">{"".join(faces)}{core}</g>')
-        self.name_glitch(word)
+        burst = cue("burst", f"{GLITCH_FIRST}s;glitch.end+{num(GLITCH_CYCLE - BURST)}s", BURST, "glitch")
+        twitch = cue("twitch", f"glitch.begin+{GLITCH_AGAIN}s", TWITCH)
+        self.add(f'<g>{burst}{twitch}<g>{"".join(halos)}</g><g class="whole">{"".join(faces)}{core}</g>{self.name_glitch(word)}</g>')
 
     def name_glitch(self, word):
         x, y, width, height = word.x, word.y, word.width, word.height
@@ -59,13 +60,12 @@ class Section(Scene):
             top = y + height * GLITCH_CUTS[i] - (6 if i == 0 else 0)
             bottom = y + height * GLITCH_CUTS[i + 1] + (6 if i == last else 0)
             self.defs.append(f'<clipPath id="c{i}"><rect x="{num(x - 60)}" y="{num(top)}" width="{num(width + 120)}" height="{num(bottom - top)}"/></clipPath>')
-            bands.append(f'<g clip-path="url(#c{i})"><g class="b{i}"><use class="gc" href="#n" fill="{CYAN}"/>'
+            bands.append(f'<g clip-path="url(#c{i})"><g class="b{i}" style="transform:translateX({shifts[-1]}px)"><use class="gc" href="#n" fill="{CYAN}"/>'
                          f'<use class="gw" href="#n" fill="{GLITCH_PINK}"/><use href="#n" fill="{PINK}"/></g></g>')
-            steps = "".join(f"{percent}% {{ transform: translateX({shift}px); }} " for percent, shift in zip((1, 2, 3, 4.2, 45), shifts))
-            self.animate(f"      .b{i} {{ animation: b{i} {GLITCH_CYCLE}s {GLITCH_FIRST}s step-end infinite; }}",
-                         retime_glitch(f"    @keyframes b{i} {{ 0%, 5.6%, 47%, 100% {{ transform: none; }} {steps}}}"))
+            steps = " ".join(f"{percent}% {{ transform: translateX({shift}px); }}" for percent, shift in zip((0, 21.7, 43.5, 69.6), shifts))
+            self.animate(f"      .burst .b{i} {{ animation: b{i} {BURST}s step-end; }}", f"    @keyframes b{i} {{ {steps} }}")
         scanlines = "".join(f"M{num(x - 20)} {num(y + down)}h{num(width + 40)}" for down in range(2, int(height), 5))
-        self.add(f'<g class="glitch">{"".join(bands)}<path d="{scanlines}" stroke="#000" stroke-opacity=".28" stroke-width="1.5"/>'
+        return (f'<g class="glitch">{"".join(bands)}<path d="{scanlines}" stroke="#000" stroke-opacity=".28" stroke-width="1.5"/>'
                  f'<g class="flash"><rect x="{num(x - 34)}" y="{num(y + height * .3)}" width="{num(width + 68)}" height="3" fill="#fff" opacity=".8"/>'
                  f'<rect x="{num(x + width * .45)}" y="{num(y + height * .3 + 8)}" width="{num(width * .4)}" height="6" fill="{CYAN}" opacity=".8"/></g></g>')
 
@@ -83,8 +83,9 @@ class Section(Scene):
         cursor_width, cursor_height = layout.cursor
         self.body.insert(0, f'<g class="on" {timing}>{word.glow(reach, (.95, .6, .35), PINK)}</g>')
         self.add(f'<g class="on" {timing}>{word.core("#ffffff", .5, 1)}</g>')
-        self.add(f'<g class="on" {timing}><rect class="cursor" x="{num(layout.right - cursor_width)}" y="{num(word.baseline - cursor_height)}" '
-                 f'width="{cursor_width}" height="{cursor_height}" fill="{PINK}"/></g>')
+        blink = cue("off", f"{CURSOR_FIRST}s;cursor.end+{CURSOR_BLINK}s", CURSOR_BLINK, "cursor")
+        self.add(f'<g class="on" {timing}><rect x="{num(layout.right - cursor_width)}" y="{num(word.baseline - cursor_height)}" '
+                 f'width="{cursor_width}" height="{cursor_height}" fill="{PINK}">{blink}</rect></g>')
 
     def heading(self, title, line):
         layout, y = self.layout, self.line_y(line)

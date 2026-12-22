@@ -1,8 +1,8 @@
 import math
 import random
-import re
 from html import escape
 from string import Template
+from types import SimpleNamespace
 
 from geometry import num, path_data, path_length, split_ring
 from lettering import text_path, text_width
@@ -14,56 +14,50 @@ GRID_COLOR, GRID_WIDTH = "#12000a", 2
 
 SPEED = 1500
 LEAD_IN = .38
-GLITCH_CYCLE, GLITCH_FIRST, GLITCH_AGAIN, GLITCH_STEP = 19, 5.4, 8.6, .07
 TRAIL_LOOP, TRAIL_FPS = 118, 30
-
-
-def retime_glitch(keyframes):
-    def move(match):
-        percent = float(match[1])
-        if percent in (0, 100):
-            return match[0]
-        seconds = percent * GLITCH_STEP if percent < 40 else GLITCH_AGAIN + (percent - 45) * GLITCH_STEP
-        return f"{seconds / GLITCH_CYCLE * 100:.3f}%"
-    name, steps = keyframes.split("{", 1)
-    return name + "{" + re.sub(r"([\d.]+)%", move, steps)
-
+GLITCH_CYCLE, GLITCH_FIRST, GLITCH_AGAIN = 19, 5.47, 8.53
+BURST, TWITCH = .32, .14
+CURSOR_FIRST, CURSOR_BLINK = 4.55, .55
 
 CSS_STATIC = """
     .l { fill: none; stroke-linejoin: miter; }
     .dot { stroke-linecap: round; }
-    .fly, .again, .glitch { opacity: 0; }
+    .fly { visibility: hidden; }
+    .turn, .glitch { display: none; }
+    .flash { opacity: 0; }
+    .gc { transform: translate(-3px, 0); }
+    .gw { transform: translate(2px, 0); }
 """
 
 CSS_MOTION = Template("""
-      .draw { animation: draw var(--t) var(--d) linear both; }
-      .fly { animation: fly var(--t) var(--d) linear both; }
-      .again { animation: again ${loop}s var(--d) step-end infinite; }
+      .draw { visibility: hidden; animation: draw var(--t) var(--d) linear forwards; }
+      .fly { animation: fly var(--t) var(--d) linear; }
+      .turn .fly { animation-name: none; }
       .cool { animation: cool 1.1s var(--d) ease-out both; }
+      .gone { animation-name: gone; }
       .on { animation: on .34s var(--d) step-end both; }
-      .cursor { animation: blink 1.1s 4s step-end infinite; }
-      .whole { animation: whole ${cycle}s ${first}s step-end infinite; }
-      .glitch { animation: glitch ${cycle}s ${first}s step-end infinite; }
-      .gc { animation: gc ${cycle}s ${first}s step-end infinite; }
-      .gw { animation: gw ${cycle}s ${first}s step-end infinite; }
-      .flash { animation: flash ${cycle}s ${first}s step-end infinite; }
-""").substitute(loop=TRAIL_LOOP, cycle=GLITCH_CYCLE, first=GLITCH_FIRST)
+      .go, .burst .glitch, .twitch .glitch { display: inline; }
+      .off, .burst .whole, .twitch .whole { visibility: hidden; }
+      .burst .gc { animation: gc ${burst}s step-end; }
+      .burst .gw { animation: gw ${burst}s step-end; }
+      .burst .flash { animation: flash ${burst}s step-end; }
+""").substitute(burst=BURST)
 
 CSS_KEYFRAMES = """
-    @keyframes draw { from { stroke-dashoffset: var(--l); } to { stroke-dashoffset: 0; } }
-    @keyframes fly { 0% { opacity: 1; stroke-dashoffset: var(--a); } 99.9% { opacity: 1; stroke-dashoffset: var(--b); } 100% { opacity: 0; stroke-dashoffset: var(--b); } }
-    @keyframes cool { from { opacity: var(--from, 1); } to { opacity: var(--to, 0); } }
+    @keyframes draw { from { visibility: inherit; stroke-dashoffset: var(--l); } to { visibility: inherit; stroke-dashoffset: 0; } }
+    @keyframes fly { from { visibility: visible; stroke-dashoffset: var(--a); } to { visibility: visible; stroke-dashoffset: var(--b); } }
+    @keyframes cool { from { opacity: var(--from); } to { opacity: var(--to); } }
+    @keyframes gone { from { opacity: var(--from); } to { opacity: 0; visibility: hidden; } }
     @keyframes on { 0% { opacity: 0; } 1% { opacity: .55; } 18% { opacity: .1; } 44% { opacity: .75; } 65% { opacity: .45; } 82%, 100% { opacity: 1; } }
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    @keyframes gc { 0% { transform: translate(-5px, 0); } 21.7% { transform: translate(-3px, -1px); } 43.5% { transform: translate(-7px, 0); } 69.6%, 100% { transform: translate(-3px, 0); } }
+    @keyframes gw { 0% { transform: translate(3px, 0); } 21.7% { transform: translate(5px, 1px); } 43.5% { transform: translate(4px, 0); } 69.6%, 100% { transform: translate(2px, 0); } }
+    @keyframes flash { 0% { opacity: 1; transform: none; } 21.7% { opacity: .7; transform: translateY(64px); } 43.5% { opacity: .9; transform: translateY(-34px); } 69.6%, 100% { opacity: .7; transform: translateY(96px); } }
 """
 
-CSS_GLITCH_KEYFRAMES = "\n".join(map(retime_glitch, """\
-    @keyframes whole { 0%, 5.6%, 47%, 100% { opacity: 1; } 1%, 45% { opacity: 0; } }
-    @keyframes glitch { 0%, 5.6%, 47%, 100% { opacity: 0; } 1%, 45% { opacity: 1; } }
-    @keyframes gc { 0%, 100% { transform: translate(-5px, 0); } 2% { transform: translate(-3px, -1px); } 3% { transform: translate(-7px, 0); } 4.2%, 45% { transform: translate(-3px, 0); } }
-    @keyframes gw { 0%, 100% { transform: translate(3px, 0); } 2% { transform: translate(5px, 1px); } 3% { transform: translate(4px, 0); } 4.2%, 45% { transform: translate(2px, 0); } }
-    @keyframes flash { 0%, 5.6%, 100% { opacity: 0; transform: none; } 1% { opacity: 1; } 2% { opacity: .7; transform: translateY(64px); } 3% { opacity: .9; transform: translateY(-34px); } 4.2% { opacity: .7; transform: translateY(96px); } }
-""".splitlines())) + "\n"
+
+def cue(name, begin, duration, id=""):
+    label = f'id="{id}" ' if id else ""
+    return f'<set {label}attributeName="class" to="{name}" begin="{begin}" dur="{num(duration)}s"/>'
 
 
 def delay(at):
@@ -77,7 +71,7 @@ class Scene:
         self.random = random.Random(seed).random
         self.lamps, self.lines, self.body, self.defs = [], [], [], []
         self.motion, self.keyframes = [], []
-        self.targets, self.flashes, self.loops = [], [], 0
+        self.targets, self.flashes, self.played = [], [], set()
 
     def add(self, markup):
         self.body.append(markup)
@@ -106,11 +100,11 @@ class Scene:
     def fading_line(self, points, start, duration, color, width, peak, rest, slack=1, attrs=""):
         dash = num(path_length(points) + slack)
         self.lines.append(
-            f'<g class="cool" opacity="{rest}" style="--from:{peak};--to:{rest};{delay(start + duration)}">'
+            f'<g class="{"cool" if rest else "cool gone"}" opacity="{rest}" style="--from:{peak};--to:{rest};{delay(start + duration)}">'
             f'<path class="l draw" d="{path_data(points)}" stroke="{color}" stroke-width="{num(width)}"{attrs} stroke-dasharray="{dash}" '
             f'style="--l:{dash}px;--t:{num(duration)}s;{delay(start)}"/></g>')
 
-    def comet(self, points, start, duration=None, color=PINK, lamp=True, loop=False):
+    def comet(self, points, start, duration=None, color=PINK, lamp=True, turn=None):
         size = path_length(points)
         if size < 1:
             return
@@ -118,33 +112,26 @@ class Scene:
         tail = min(self.unit * 3.2, max(size, self.unit))
         flight = (size + tail) / (size / duration if duration else SPEED)
         path, gap = path_data(points), num(size + tail * 3)
-        motion, animation = "fly", ""
-        if loop:
-            motion, animation = "again", f"animation-name:{self.loop_keyframes(flight)};"
+        lines, lamps, timing = self.lines, self.lamps, delay(start)
+        if turn:
+            lines, lamps = turn.lines, turn.lamps
+            timing = f"--d:{num(start)}s;animation-timing-function:steps({max(2, round(flight * TRAIL_FPS))},end)"
+            turn.end = max(turn.end, start + flight + .02)
 
         def strokes(kind, offset, items):
             paths = "".join(f'<path d="{path}" stroke="{ink}" stroke-width="{num(width)}" stroke-opacity="{opacity}" stroke-dasharray="{dash}"/>'
                             for dash, width, opacity, ink in items)
-            timing = f"--a:{num(offset)}px;--b:{num(offset - size - tail)}px;--t:{num(flight)}s;{delay(start)}"
-            return f'<g class="{kind} {motion}" style="{animation}{timing}">{paths}</g>'
+            return f'<g class="{kind} fly" style="--a:{num(offset)}px;--b:{num(offset - size - tail)}px;--t:{num(flight)}s;{timing}">{paths}</g>'
 
         def tail_end(share):
             return f"0 {num(tail * (1 - share))} {num(tail * share)} {gap}"
 
         dot = f".1 {gap}"
-        self.lines.append(strokes("l", tail, [(tail_end(1), 1.5, .5, color), (tail_end(.5), 6, .3, color), (tail_end(.3), 1.8, 1, hot)]))
-        self.lines.append(strokes("l dot", .1, [(dot, 11, .3, color), (dot, 4.5, 1, hot)]))
+        lines.append(strokes("l", tail, [(tail_end(1), 1.5, .5, color), (tail_end(.5), 6, .3, color), (tail_end(.3), 1.8, 1, hot)]))
+        lines.append(strokes("l dot", .1, [(dot, 11, .3, color), (dot, 4.5, 1, hot)]))
         if lamp:
             halo = ((150, .05), (118, .06), (88, .08), (60, .1), (34, .14))
-            self.lamps.append(strokes("l dot", .1, [(dot, width, opacity, color) for width, opacity in halo]))
-
-    def loop_keyframes(self, flight):
-        self.loops += 1
-        name, end, steps = f"q{self.loops}", flight / TRAIL_LOOP * 100, max(2, round(flight * TRAIL_FPS))
-        self.keyframes.append(
-            f"    @keyframes {name} {{ 0% {{ opacity: 1; stroke-dashoffset: var(--a); animation-timing-function: steps({steps}, end); }} "
-            f"{end:.3f}% {{ opacity: 1; stroke-dashoffset: var(--b); }} {end + .001:.3f}%, 100% {{ opacity: 0; stroke-dashoffset: var(--b); }} }}")
-        return name
+            lamps.append(strokes("l dot", .1, [(dot, width, opacity, color) for width, opacity in halo]))
 
     def trail(self, points, start, duration=None, color=PINK, rest=0, peak=.45, width=GRID_WIDTH, comet=True, lamp=True):
         duration = duration or path_length(points) / SPEED
@@ -228,42 +215,48 @@ class Scene:
         self.targets.append((kind, way, [points], duration, PINK))
         return arrive + duration
 
-    def flash_on_arrival(self, kind, start, frames, offset=0, attrs=""):
-        name = f"re{len(self.flashes)}"
-        self.flashes.append((kind, name, frames, offset))
-        self.body[start:] = [f'<g class="{name}"{attrs}>', *self.body[start:], "</g>"]
+    def flash_on_arrival(self, kind, start, flash, offset=0, attrs=""):
+        slot = f"<!--{len(self.flashes)}-->"
+        self.flashes.append((kind, slot, flash, offset))
+        self.body[start:] = [f"<g{attrs}>", slot, *self.body[start:], "</g>"]
 
     def schedule_loop(self, order, seed, first, pause=(4, 9)):
-        rng, remaining, at, turn, arrivals = random.Random(seed), {}, first, 0, []
+        rng, remaining, at, count, arrivals = random.Random(seed), {}, 0, 0, []
+        self.defs.append(f'<g>{cue("playing", f"{num(first - LEAD_IN)}s;loop.end", TRAIL_LOOP, "loop")}</g>')
         while True:
-            kind = order[turn % len(order)]
+            kind = order[count % len(order)]
             pool = remaining.get(kind) or [target for target in self.targets if target[0] == kind]
             _, way, parts, duration, color = pool.pop(rng.randrange(len(pool)))
             remaining[kind] = pool
             travel = path_length(way) / SPEED
-            if at + travel + duration > first + TRAIL_LOOP - 1:
+            if at + travel + duration > TRAIL_LOOP - 1:
                 break
-            self.comet(way, at, color=color, loop=True)
+            turn = SimpleNamespace(lines=[], lamps=[], end=0)
+            self.comet(way, 0, color=color, turn=turn)
             for part in parts:
-                self.comet(part, at + travel, duration, color, lamp=len(parts) == 1, loop=True)
+                self.comet(part, travel, duration, color, lamp=len(parts) == 1, turn=turn)
+            start = cue("go", f"loop.begin+{num(at)}s", turn.end)
+            for layer, comets in ((self.lines, turn.lines), (self.lamps, turn.lamps)):
+                layer.append(f'<g class="turn">{start}{"".join(comets)}</g>')
             arrivals.append((kind, at + travel + duration))
             at += travel + duration + rng.uniform(*pause)
-            turn += 1
-        self.animate_flashes(arrivals, first)
+            count += 1
+        self.cue_flashes(arrivals)
 
-    def animate_flashes(self, arrivals, first):
-        for kind, name, frames, offset in self.flashes:
-            steps = [f"{(end - first + offset + seconds) / TRAIL_LOOP * 100:.3f}% {{ {style} }}"
-                     for arrived, end in arrivals if arrived == kind for seconds, style in frames]
-            if steps:
-                self.animate(f"      .{name} {{ animation: {name} {TRAIL_LOOP}s {num(first - LEAD_IN)}s step-end infinite; }}",
-                             f"    @keyframes {name} {{ 0%, 100% {{ {frames[-1][1]} }} {' '.join(steps)} }}")
+    def cue_flashes(self, arrivals):
+        for kind, slot, (name, frames, duration), offset in self.flashes:
+            begins = ";".join(f"loop.begin+{num(end + offset)}s" for arrived, end in arrivals if arrived == kind)
+            self.body[self.body.index(slot)] = cue(name, begins, duration) if begins else ""
+            if begins and name not in self.played:
+                self.played.add(name)
+                steps = " ".join(f"{seconds / duration * 100:.1f}% {{ {style} }}" for seconds, style in frames)
+                self.animate(f"      .{name} {{ animation: {name} {duration}s step-end; }}", f"    @keyframes {name} {{ {steps} }}")
 
     def svg(self, title, description=""):
         unit, x, y = self.unit, self.grid_x % self.unit, (self.grid_y - self.top) % self.unit
         inset, cell = num(GRID_WIDTH / 2), unit - GRID_WIDTH
         motion = CSS_MOTION + "\n".join(self.motion)
-        keyframes = CSS_KEYFRAMES.rstrip("\n") + "\n" + CSS_GLITCH_KEYFRAMES + "\n".join(self.keyframes)
+        keyframes = CSS_KEYFRAMES + "\n".join(self.keyframes)
         label = "title description" if description else "title"
         details = f'  <desc id="description">{escape(description, quote=False)}</desc>\n' if description else ""
         shift = f'<g transform="translate(0 {num(-self.top)})">' if self.top else "<g>"

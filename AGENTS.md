@@ -23,6 +23,7 @@ pip install -r scripts/requirements.txt
 python scripts/build.py
 python scripts/preview.py tmp/wide.png
 python scripts/preview.py tmp/phone.png --phone
+python scripts/preview.py tmp/trail.png --live --times 8.4,14.1
 ```
 
 `build.py` accepts another output folder, and `preview.py --help` lists the capture options. The preview needs `chromium` on the `PATH`, or its location in `CHROMIUM`.
@@ -32,9 +33,11 @@ python scripts/preview.py tmp/phone.png --phone
 - **Two layouts:** every image has a wide version and a `-phone` one. `<picture>` shows the phone version in windows up to 1011 px, because the README column is much narrower than the window.
 - **Grid:** each line of body text takes one grid row. All sections share the same grid, so it continues from one image to the next.
 - **Animation:** the light trails draw the page once, then come back now and then. With reduced motion, the images show the finished page.
+- **CPU use:** a CSS animation that never ends keeps the browser busy even when nothing moves. So SMIL `<set>` timers switch a class on for a moment, and that class starts a short CSS animation. Between them, Chromium can go idle.
 
 ## Rules
 
+- Do not use `infinite` CSS animations or SMIL `<animate>`. For anything that repeats, use `cue()` in `scene.py`.
 - Keep each SVG self-contained, with no scripts or external files.
 - Keep the image descriptions in sync with the visible text.
 - Some texts have separate `_WIDE` and `_PHONE` versions. The build stops if a line is too wide.
